@@ -2,19 +2,48 @@
 @tailwind components;
 @tailwind utilities;
 
+@keyframes gradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.animate-gradient-flow {
+  background-size: 220% 220%;
+  animation: gradientShift 9s ease infinite;
+}
+
+.animate-float-slow {
+  animation: floatSlow 4.5s ease-in-out infinite;
+}
+
 @layer base {
   html.dark {
     color-scheme: dark;
   }
 
   html.dark body {
-    background-color: #07040e;
+    background-color: #070d10;
     color: #f8fafc;
   }
 
-  /* Ensure any leftover light-mode utility classes stay readable in dark mode */
   html.dark .bg-white {
-    background-color: #130926 !important;
+    background-color: #0e191e !important;
     color: #f8fafc !important;
   }
 
