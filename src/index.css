@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html.dark {
+    color-scheme: dark;
+  }
+
+  html.dark body {
+    background-color: #07040e;
+    color: #f8fafc;
+  }
+
+  /* Ensure any leftover light-mode utility classes stay readable in dark mode */
+  html.dark .bg-white {
+    background-color: #130926 !important;
+    color: #f8fafc !important;
+  }
+
+  html.dark .text-slate-900,
+  html.dark .text-slate-800,
+  html.dark .text-slate-700,
+  html.dark .text-gray-900,
+  html.dark .text-gray-800,
+  html.dark .text-gray-700,
+  html.dark .text-gray-600 {
+    color: #f1f5f9 !important;
+  }
+}
