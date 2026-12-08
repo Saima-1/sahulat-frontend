@@ -1,320 +1,225 @@
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import Swal from "sweetalert2";
 import {
-  CalendarCheck,
+  Calendar,
   MapPin,
   Clock,
-  Copy,
   Navigation,
   Trash2,
-  PlusCircle,
+  ExternalLink,
   Sparkles,
-  LocateFixed,
 } from "lucide-react";
 
-export default function MyBookings({ theme = "dark" }) {
+const STATUS_STYLES = {
+  Pending: "bg-amber-500/20 text-amber-300 border-amber-400/40",
+  Confirmed: "bg-emerald-500/20 text-emerald-300 border-emerald-400/40",
+  Completed: "bg-purple-500/20 text-purple-300 border-purple-400/40",
+  Cancelled: "bg-rose-500/20 text-rose-300 border-rose-400/40",
+};
+
+export default function MyBookings({ theme = "dark", user = null }) {
   const isDark = theme === "dark";
   const navigate = useNavigate();
   const [bookings, setBookings] = useState([]);
 
-  useEffect(() => {
+  const currentOwnerKey =
+    user?.ownerKey ||
+    `customer::${(user?.authValue || user?.email || user?.phone || "guest")
+      .toString()
+      .toLowerCase()}::${user?.id || "guest"}`;
+
+  const loadBookings = () => {
     try {
-      const saved = JSON.parse(
-        localStorage.getItem("sahulat_bookings") || "[]"
-      );
-      setBookings(Array.isArray(saved) ? saved : []);
+      const raw = JSON.parse(localStorage.getItem("sahulat_bookings") || "[]");
+      if (!Array.isArray(raw)) {
+        setBookings([]);
+        return;
+      }
+      const owned = raw.filter((b) => b && b.customerOwnerKey === currentOwnerKey);
+      setBookings(owned);
     } catch {
       setBookings([]);
     }
-  }, []);
-
-  const handleCopyTracking = (trackingId) => {
-    navigator.clipboard?.writeText(trackingId);
-    Swal.fire({
-      toast: true,
-      position: "top-end",
-      icon: "success",
-      title: `Copied: ${trackingId}`,
-      showConfirmButton: false,
-      timer: 1300,
-      background: isDark ? "#120924" : "#ffffff",
-      color: isDark ? "#f8fafc" : "#0f172a",
-    });
   };
 
-  const handleShareLiveLocation = (booking) => {
-    if (!navigator.geolocation) {
-      Swal.fire({
-        icon: "error",
-        title: "Geolocation Unavailable",
-        text: "Aapka browser current location support nahi karta.",
-        confirmButtonColor: "#7c3aed",
-        background: isDark ? "#120924" : "#ffffff",
-        color: isDark ? "#f8fafc" : "#0f172a",
-      });
-      return;
-    }
+  useEffect(() => {
+    loadBookings();
+    const handleStorage = () => loadBookings();
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [currentOwnerKey]);
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(6));
-        const lng = Number(pos.coords.longitude.toFixed(6));
-        const mapsLink = `https://www.google.com/maps?q=${lat},${lng}`;
-
-        const updated = bookings.map((b) =>
-          b.id === booking.id
-            ? {
-                ...b,
-                coordinates: { lat, lng },
-                locationSharedWithProvider: true,
-                mapsLink,
-              }
-            : b
-        );
-        setBookings(updated);
-        localStorage.setItem("sahulat_bookings", JSON.stringify(updated));
-
-        Swal.fire({
-          icon: "success",
-          title: "Current Location Shared!",
-          text: `Aapki current location (${lat}, ${lng}) provider ke saath share kar di gayi hai.`,
-          confirmButtonColor: "#7c3aed",
-          background: isDark ? "#120924" : "#ffffff",
-          color: isDark ? "#f8fafc" : "#0f172a",
-        });
-      },
-      () => {
-        Swal.fire({
-          icon: "warning",
-          title: "Permission Denied",
-          text: "Current location share karne ke liye location access allow karein.",
-          confirmButtonColor: "#7c3aed",
-          background: isDark ? "#120924" : "#ffffff",
-          color: isDark ? "#f8fafc" : "#0f172a",
-        });
-      }
-    );
-  };
-
-  const handleCancelBooking = async (id) => {
+  const handleCancelBooking = async (bookingId) => {
     const res = await Swal.fire({
-      icon: "warning",
-      title: "Booking Cancel Karein?",
-      text: "Kya aap is booking ko list se remove karna chahte hain?",
-      showCancelButton: true,
-      confirmButtonText: "Haan, Remove",
-      cancelButtonText: "Cancel",
-      confirmButtonColor: "#e11d48",
-      cancelButtonColor: isDark ? "#312e81" : "#64748b",
       background: isDark ? "#120924" : "#ffffff",
       color: isDark ? "#f8fafc" : "#0f172a",
+      confirmButtonColor: "#dc2626",
+      cancelButtonColor: isDark ? "#312e81" : "#64748b",
+      icon: "warning",
+      title: "Cancel Booking?",
+      text: "Kya aap waqai is booking ko cancel karna chahte hain?",
+      showCancelButton: true,
+      confirmButtonText: "Yes, Cancel",
+      cancelButtonText: "Keep It",
     });
 
-    if (res.isConfirmed) {
-      const updated = bookings.filter((b) => b.id !== id);
-      setBookings(updated);
-      localStorage.setItem("sahulat_bookings", JSON.stringify(updated));
+    if (!res.isConfirmed) return;
+
+    try {
+      const raw = JSON.parse(localStorage.getItem("sahulat_bookings") || "[]");
+      const updatedAll = Array.isArray(raw)
+        ? raw.map((item) =>
+            item?.id === bookingId ? { ...item, status: "Cancelled" } : item
+          )
+        : [];
+      localStorage.setItem("sahulat_bookings", JSON.stringify(updatedAll));
+      loadBookings();
+    } catch {
+      // ignore error
     }
   };
 
-  const getStatusClasses = (status) => {
-    if (status === "Confirmed" || status === "Completed") {
-      return isDark
-        ? "bg-emerald-500/20 text-emerald-200 border-emerald-400/40"
-        : "bg-emerald-100 text-emerald-900 border-emerald-300";
+  const handleTrackBooking = (trackingId) => {
+    if (trackingId) {
+      try {
+        localStorage.setItem("sahulat_latest_tracking_id", trackingId);
+      } catch {
+        // ignore
+      }
     }
-    if (status === "Rejected") {
-      return isDark
-        ? "bg-rose-500/25 text-rose-200 border-rose-400/45"
-        : "bg-rose-100 text-rose-900 border-rose-300";
-    }
-    return isDark
-      ? "bg-amber-500/20 text-amber-200 border-amber-400/45"
-      : "bg-amber-100 text-amber-950 border-amber-300";
+    navigate("/track", { state: { trackingId } });
   };
 
   return (
     <div className="space-y-6">
-      <div className="rounded-3xl p-6 sm:p-8 border border-purple-400/35 bg-gradient-to-r from-[#14072b] via-[#2b0f59] to-[#170833] text-white shadow-2xl shadow-purple-950/50 flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-white/15 text-white mb-2.5">
-            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-            Customer Bookings & Tracking IDs
+          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-purple-400">
+            <Sparkles className="w-3.5 h-3.5" />
+            Private Bookings
           </span>
-          <h1 className="text-2xl sm:text-3xl font-black text-white">
+          <h1
+            className={`text-2xl sm:text-3xl font-black mt-1 ${
+              isDark ? "text-white" : "text-slate-950"
+            }`}
+          >
             My Bookings
           </h1>
-          <p className="text-sm font-medium text-purple-100 mt-1">
-            Provider accept karega tabhi status <strong>Confirmed</strong> hoga.
-            Yahan se current location bhi share kar sakte hain.
-          </p>
         </div>
 
-        <Link
-          to="/services"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-extrabold bg-white text-purple-950 hover:bg-purple-100 transition shadow-lg"
+        <button
+          type="button"
+          onClick={() => navigate("/services")}
+          className="px-4 py-2.5 rounded-xl text-xs font-extrabold bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white shadow hover:opacity-95 transition"
         >
-          <PlusCircle className="w-4 h-4" />
-          Book New Service
-        </Link>
+          + Book New Service
+        </button>
       </div>
 
       {bookings.length === 0 ? (
         <div
-          className={`rounded-3xl p-10 text-center border ${
+          className={`rounded-2xl p-8 text-center border space-y-3 ${
             isDark
-              ? "bg-[#120924] border-purple-400/25 text-white"
-              : "bg-white border-purple-300 text-slate-950 shadow-md"
+              ? "bg-[#120924] border-purple-500/25 text-slate-300"
+              : "bg-white border-purple-200 text-slate-700"
           }`}
         >
-          <CalendarCheck className="w-12 h-12 mx-auto mb-3 text-purple-400" />
-          <h2 className="text-lg font-extrabold">Abhi Koi Booking Nahi Hai</h2>
-          <p
-            className={`text-sm font-medium mt-1 mb-5 ${
-              isDark ? "text-slate-300" : "text-slate-600"
-            }`}
-          >
-            Services page par ja kar koi bhi service book karein.
+          <Calendar className="w-9 h-9 mx-auto text-purple-400" />
+          <p className="font-bold text-base">
+            Aapke account mein abhi koi booking nahi hai.
           </p>
-          <Link
-            to="/services"
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-extrabold bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white shadow-lg"
+          <button
+            type="button"
+            onClick={() => navigate("/services")}
+            className="px-4 py-2 rounded-xl text-xs font-extrabold bg-purple-600 text-white"
           >
-            Explore Services
-          </Link>
+            Browse Services
+          </button>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {bookings.map((booking) => (
-            <div
-              key={booking.id}
-              className={`rounded-3xl p-5 sm:p-6 border flex flex-col justify-between gap-4 transition-all ${
-                isDark
-                  ? "bg-[#130926] border-purple-400/30 text-white shadow-xl"
-                  : "bg-white border-purple-300 text-slate-950 shadow-md"
-              }`}
-            >
-              <div className="space-y-3">
+          {bookings.map((b, idx) => {
+            const badgeClass =
+              STATUS_STYLES[b?.status] || STATUS_STYLES.Pending;
+
+            return (
+              <div
+                key={b?.id || idx}
+                className={`rounded-2xl p-5 border space-y-4 ${
+                  isDark
+                    ? "bg-[#120924] border-purple-500/25 text-slate-100"
+                    : "bg-white border-purple-200 text-slate-900"
+                }`}
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <span
-                      className={`text-xs font-extrabold uppercase tracking-wider ${
-                        isDark ? "text-purple-300" : "text-purple-800"
-                      }`}
-                    >
-                      Booking #{booking.id}
+                    <span className="text-xs font-extrabold text-purple-400 block">
+                      {b?.trackingId || "TRK-PENDING"}
                     </span>
-                    <h3 className="text-lg font-black mt-0.5">
-                      {booking.serviceName}
-                    </h3>
+                    <h2 className="text-lg font-black">
+                      {b?.serviceName || "Service"}
+                    </h2>
                   </div>
                   <span
-                    className={`px-3 py-1 rounded-full text-xs font-extrabold border ${getStatusClasses(
-                      booking.status
-                    )}`}
+                    className={`px-3 py-1 rounded-full text-xs font-extrabold border ${badgeClass}`}
                   >
-                    {booking.status || "Pending"}
+                    {b?.status || "Pending"}
                   </span>
                 </div>
 
-                {/* Tracking ID Box */}
-                <div
-                  className={`p-3 rounded-2xl border flex items-center justify-between gap-2 ${
-                    isDark
-                      ? "bg-[#090514] border-purple-400/35"
-                      : "bg-purple-50 border-purple-200"
-                  }`}
-                >
-                  <div>
-                    <span className="block text-[11px] font-bold uppercase opacity-75">
-                      Tracking ID
-                    </span>
-                    <span className="text-sm font-black tracking-wide text-purple-400">
-                      {booking.trackingId}
-                    </span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleCopyTracking(booking.trackingId)}
-                    className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-extrabold border transition ${
-                      isDark
-                        ? "bg-purple-900/50 text-white border-purple-400/35 hover:bg-purple-800/60"
-                        : "bg-white text-purple-950 border-purple-300 hover:bg-purple-100"
-                    }`}
-                  >
-                    <Copy className="w-3.5 h-3.5" />
-                    Copy
-                  </button>
-                </div>
-
-                <div className="space-y-1.5 text-sm font-semibold">
-                  <p className="flex items-start gap-2">
-                    <MapPin className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
-                    <span>{booking.address}</span>
+                <div className="space-y-1.5 text-xs sm:text-sm">
+                  <p className="flex items-center gap-2">
+                    <MapPin className="w-4 h-4 text-purple-400 shrink-0" />
+                    <span>{b?.address || "No address provided"}</span>
                   </p>
-                  {booking.locationSharedWithProvider && booking.coordinates && (
-                    <p className="text-xs font-bold text-emerald-400">
-                      Live Location Shared: {booking.coordinates.lat},{" "}
-                      {booking.coordinates.lng}
-                    </p>
-                  )}
                   <p className="flex items-center gap-2">
                     <Clock className="w-4 h-4 text-purple-400 shrink-0" />
-                    <span>
-                      {booking.duration} • {booking.createdAt}
-                    </span>
+                    <span>{b?.createdAt || "Recently booked"}</span>
+                  </p>
+                  <p className="font-extrabold text-purple-400">
+                    PKR {Number(b?.price || 0).toLocaleString()}
                   </p>
                 </div>
-              </div>
 
-              <div
-                className={`pt-4 border-t flex flex-wrap items-center justify-between gap-2 ${
-                  isDark ? "border-purple-400/25" : "border-purple-200"
-                }`}
-              >
-                <span className="text-base font-black text-purple-400">
-                  PKR {Number(booking.price || 0).toLocaleString()}
-                </span>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-purple-500/20">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleTrackBooking(b?.trackingId)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-purple-600/20 border border-purple-400/40 text-purple-300 hover:bg-purple-600/30 transition"
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                      Track Live
+                    </button>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleShareLiveLocation(booking)}
-                    className={`inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-extrabold border transition ${
-                      isDark
-                        ? "bg-[#090514] text-purple-200 border-purple-400/35 hover:bg-purple-900/40"
-                        : "bg-purple-50 text-purple-950 border-purple-300 hover:bg-purple-100"
-                    }`}
-                  >
-                    <LocateFixed className="w-3.5 h-3.5" />
-                    Share Location
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate(
-                        `/track?id=${encodeURIComponent(booking.trackingId)}`
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white shadow hover:opacity-95 transition"
-                  >
-                    <Navigation className="w-3.5 h-3.5" />
-                    Track
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCancelBooking(booking.id)}
-                    className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-extrabold bg-rose-600 text-white hover:bg-rose-700 transition"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Remove
-                  </button>
+                    {b?.mapsLink && (
+                      <a
+                        href={b.mapsLink}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-bold border border-purple-400/25 hover:bg-purple-500/10"
+                      >
+                        Map
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  {b?.status !== "Cancelled" && b?.status !== "Completed" && (
+                    <button
+                      type="button"
+                      onClick={() => handleCancelBooking(b?.id)}
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-extrabold text-rose-400 hover:bg-rose-500/15 transition"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Cancel
+                    </button>
+                  )}
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

@@ -12,9 +12,10 @@ import {
   Mail,
   Phone,
   Quote,
-  CheckCircle2,
-  MapPin,
   ArrowRight,
+  Lock,
+  User,
+  KeyRound,
 } from "lucide-react";
 
 const PROVIDER_SPECIALTIES = [
@@ -32,49 +33,44 @@ const PROVIDER_SPECIALTIES = [
   "Appliance Repair",
 ];
 
-const ROLE_META = {
-  customer: {
-    id: "CUS-100101",
-    role: "customer",
-    label: "Customer ID",
-    redirectTo: "/",
-  },
-  provider: {
-    id: "PRV-200202",
-    role: "provider",
-    label: "Provider ID",
-    redirectTo: "/provider/jobs",
-  },
-  admin: {
-    id: "ADM-300303",
-    role: "admin",
-    label: "Admin ID",
-    redirectTo: "/admin",
-  },
+const ROLE_REDIRECTS = {
+  customer: "/",
+  provider: "/provider/jobs",
+  admin: "/admin",
+};
+
+const normalizeContact = (val = "") => val.trim().toLowerCase();
+
+const getAccountsRegistry = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem("sahulat_accounts") || "[]");
+    return Array.isArray(raw) ? raw : [];
+  } catch {
+    return [];
+  }
+};
+
+const saveAccountsRegistry = (list) => {
+  localStorage.setItem("sahulat_accounts", JSON.stringify(list));
 };
 
 export default function Auth({ theme = "dark", onAuthSuccess }) {
   const navigate = useNavigate();
   const isDark = theme === "dark";
 
-  const [mode, setMode] = useState("login"); // "login" | "signup"
+  // Start on "signup" so new users register first
+  const [mode, setMode] = useState("signup"); // "signup" | "login"
   const [role, setRole] = useState("customer"); // "customer" | "provider" | "admin"
   const [authMethod, setAuthMethod] = useState("email"); // "email" | "phone"
 
-  const [accountIds, setAccountIds] = useState({
-    customer: ROLE_META.customer.id,
-    provider: ROLE_META.provider.id,
-    admin: ROLE_META.admin.id,
-  });
-
-  // All personal input fields start empty
+  // All inputs start completely empty
+  const [accountId, setAccountId] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
 
-  // Provider Profile + CV + CNIC Fields (start empty)
-  const [showProviderProfileForm, setShowProviderProfileForm] = useState(true);
+  // Provider mandatory fields start empty
   const [specialty, setSpecialty] = useState("Home Cleaner");
   const [experienceYears, setExperienceYears] = useState("");
   const [city, setCity] = useState("");
@@ -83,40 +79,21 @@ export default function Auth({ theme = "dark", onAuthSuccess }) {
   const [cnicFile, setCnicFile] = useState(null);
   const [cvFile, setCvFile] = useState(null);
 
-  const labelClass = `block text-xs font-bold mb-1.5 ${
-    isDark ? "text-slate-100" : "text-slate-900"
+  const labelClass = `flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide mb-2 ${
+    isDark ? "text-purple-200" : "text-purple-950"
   }`;
 
-  const sectionLabelClass = `block text-[11px] font-extrabold uppercase tracking-wider mb-2 ${
-    isDark ? "text-emerald-300" : "text-emerald-800"
-  }`;
-
-  const inputClass = `w-full px-4 py-2.5 rounded-xl text-sm font-medium border outline-none transition-all duration-200 focus:ring-2 focus:ring-emerald-400 ${
+  const inputClass = `w-full px-4 py-3 rounded-xl text-sm font-medium border outline-none transition-all duration-200 focus:ring-2 focus:ring-purple-500 ${
     isDark
-      ? "bg-[#081115] border-emerald-400/30 text-white placeholder:text-slate-500 focus:border-amber-400"
-      : "bg-slate-50 border-emerald-200 text-slate-950 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white"
+      ? "bg-[#110824] border-purple-500/30 text-white placeholder:text-slate-500 focus:border-fuchsia-400"
+      : "bg-purple-50/40 border-purple-200 text-slate-950 placeholder:text-slate-400 focus:border-purple-600 focus:bg-white"
   }`;
-
-  const segmentContainerClass = `grid gap-1.5 p-1.5 rounded-2xl border ${
-    isDark
-      ? "bg-[#081115] border-emerald-400/25"
-      : "bg-emerald-50/90 border-emerald-200"
-  }`;
-
-  const getSegmentBtnClass = (active) =>
-    `flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-extrabold transition-all duration-200 ${
-      active
-        ? "bg-gradient-to-r from-emerald-500 via-teal-500 to-amber-500 text-slate-950 shadow-md shadow-emerald-950/40"
-        : isDark
-        ? "text-slate-200 hover:bg-emerald-950/70 hover:text-white"
-        : "text-slate-800 hover:bg-white hover:text-emerald-950"
-    }`;
 
   const swalTheme = {
-    background: isDark ? "#0d181d" : "#ffffff",
+    background: isDark ? "#120924" : "#ffffff",
     color: isDark ? "#f8fafc" : "#0f172a",
-    confirmButtonColor: "#059669",
-    cancelButtonColor: isDark ? "#334155" : "#64748b",
+    confirmButtonColor: "#7c3aed",
+    cancelButtonColor: isDark ? "#312e81" : "#64748b",
   };
 
   const handleSubmit = async (e) => {
@@ -125,8 +102,12 @@ export default function Auth({ theme = "dark", onAuthSuccess }) {
     const activeFieldName = authMethod === "email" ? "Email" : "Phone";
     const activeFieldValue =
       authMethod === "email" ? email.trim() : phone.trim();
+    const normalizedIdentifier = normalizeContact(activeFieldValue);
+    const trimmedName = name.trim();
+    const trimmedPassword = password.trim();
+    const trimmedAccountId = accountId.trim().toUpperCase();
 
-    if (!activeFieldValue || !password.trim()) {
+    if (!activeFieldValue || !trimmedPassword) {
       Swal.fire({
         ...swalTheme,
         icon: "error",
@@ -136,242 +117,329 @@ export default function Auth({ theme = "dark", onAuthSuccess }) {
       return;
     }
 
-    if (role === "provider" && showProviderProfileForm) {
+    const accounts = getAccountsRegistry();
+
+    if (mode === "login") {
+      const existingAccount = accounts.find(
+        (acc) =>
+          acc.role === role &&
+          normalizeContact(acc.authValue) === normalizedIdentifier
+      );
+
+      if (!existingAccount) {
+        Swal.fire({
+          ...swalTheme,
+          icon: "error",
+          title: "Account Not Registered!",
+          html: `Is <b>${activeFieldName}</b> (${activeFieldValue}) aur <b>${role}</b> role ke saath koi account registered nahi hai. Pehle <b>Sign Up</b> karein.`,
+        });
+        return;
+      }
+
+      if (existingAccount.password !== trimmedPassword) {
+        Swal.fire({
+          ...swalTheme,
+          icon: "error",
+          title: "Incorrect Password",
+          text: "Password galat hai. Dobara check karein.",
+        });
+        return;
+      }
+
+      onAuthSuccess?.(existingAccount);
+
+      await Swal.fire({
+        ...swalTheme,
+        icon: "success",
+        title: "Login Successful!",
+        text: `Welcome back, ${existingAccount.name} (${existingAccount.id})`,
+        confirmButtonText: "Continue",
+      });
+
+      navigate(ROLE_REDIRECTS[existingAccount.role] || "/");
+      return;
+    }
+
+    // SIGN UP MODE
+    if (!trimmedName) {
+      Swal.fire({
+        ...swalTheme,
+        icon: "warning",
+        title: "Name Required",
+        text: "Sign up karne ke liye apna Full Name likhna zaroori hai.",
+      });
+      return;
+    }
+
+    const duplicateAccount = accounts.find(
+      (acc) =>
+        acc.role === role &&
+        normalizeContact(acc.authValue) === normalizedIdentifier
+    );
+
+    if (duplicateAccount) {
+      Swal.fire({
+        ...swalTheme,
+        icon: "warning",
+        title: "Already Registered",
+        text: "Yeh email/phone pehle se is role par registered hai. Login tab use karein.",
+      });
+      return;
+    }
+
+    // Strict Provider Gate: Provider ID + CNIC Number + CNIC File + CV File are mandatory
+    if (role === "provider") {
+      if (!trimmedAccountId) {
+        Swal.fire({
+          ...swalTheme,
+          icon: "error",
+          title: "Provider ID Required",
+          text: "Jab tak aap apni Provider ID (e.g. PRV-102938) nahi banate, provider account create nahi hoga.",
+        });
+        return;
+      }
+
       if (!cnicNumber.trim() || !cnicFile || !cvFile) {
         Swal.fire({
           ...swalTheme,
-          icon: "warning",
-          title: "Provider Profile Incomplete",
-          html: "Provider profile create karne ke liye <b>CNIC Number</b>, <b>CNIC File</b> aur <b>CV</b> dono upload karna zaroori hai.",
+          icon: "error",
+          title: "CNIC & CV Mandatory!",
+          html: "Jab tak aap <b>CNIC Number</b>, <b>CNIC File</b> aur <b>CV</b> upload nahi kar dete, provider account create nahi hoga.",
         });
         return;
       }
     }
 
-    const activeRoleId =
-      accountIds[role]?.trim() || ROLE_META[role]?.id || "USR-000001";
+    const prefix =
+      role === "provider" ? "PRV" : role === "admin" ? "ADM" : "CUS";
+    const finalAccountId =
+      trimmedAccountId ||
+      `${prefix}-${Math.floor(100000 + Math.random() * 900000)}`;
+
+    const ownerKey = `${role}::${normalizedIdentifier}::${finalAccountId}`;
 
     const providerProfile =
-      role === "provider" && showProviderProfileForm
+      role === "provider"
         ? {
             specialty,
             experienceYears: experienceYears.trim() || "0",
             city: city.trim() || "Karachi",
             bio: bio.trim(),
             cnicNumber: cnicNumber.trim(),
-            cnicFileName: cnicFile?.name || "",
-            cvFileName: cvFile?.name || "",
-            verificationStatus: "Pending Verification",
+            cnicFileName: cnicFile.name,
+            cvFileName: cvFile.name,
+            verificationStatus: "Verified Documents Submitted",
           }
         : null;
 
-    const authenticatedUser = {
-      id: activeRoleId,
-      roleIds: accountIds,
-      name: name.trim() || "Sahulat Member",
-      email: email.trim(),
-      phone: phone.trim(),
+    const newAccount = {
+      id: finalAccountId,
+      ownerKey,
+      name: trimmedName,
+      email: authMethod === "email" ? activeFieldValue : email.trim(),
+      phone: authMethod === "phone" ? activeFieldValue : phone.trim(),
+      password: trimmedPassword,
       authField: activeFieldName,
       authValue: activeFieldValue,
       role,
       providerProfile,
+      createdAt: new Date().toLocaleString(),
     };
 
-    onAuthSuccess?.(authenticatedUser);
+    saveAccountsRegistry([newAccount, ...accounts]);
+    onAuthSuccess?.(newAccount);
 
     await Swal.fire({
       ...swalTheme,
       icon: "success",
-      title: "Welcome to Sahulat!",
+      title: "Account Created!",
       html: `
         <div style="text-align:left; font-size:14px; line-height:1.7;">
-          <p><strong>Account ID:</strong> <span style="color:#f59e0b; font-weight:800;">${activeRoleId}</span></p>
+          <p><strong>Account ID:</strong> ${finalAccountId}</p>
+          <p><strong>Name:</strong> ${trimmedName}</p>
           <p><strong>Role:</strong> ${role}</p>
-          <p><strong>Authenticated Via:</strong> ${activeFieldName}</p>
-          <p><strong>${activeFieldName}:</strong> ${activeFieldValue}</p>
+          ${
+            role === "provider"
+              ? `<p><strong>CNIC & CV:</strong> Uploaded (${cnicFile.name}, ${cvFile.name})</p>`
+              : ""
+          }
         </div>
       `,
-      confirmButtonText: "Continue",
+      confirmButtonText: "Open Dashboard",
     });
 
-    navigate(ROLE_META[role]?.redirectTo || "/");
+    navigate(ROLE_REDIRECTS[role] || "/");
   };
 
   return (
-    <div className="min-h-[88vh] flex items-center justify-center py-3">
-      <div className="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 rounded-[2rem] overflow-hidden border border-emerald-400/25 shadow-2xl shadow-black/50">
-        {/* LEFT COLUMN: Animated Gradient Showcase, Picture, Quote & Role IDs */}
-        <div className="lg:col-span-5 relative p-6 sm:p-8 flex flex-col justify-between bg-gradient-to-br from-emerald-950 via-teal-900 to-amber-950 animate-gradient-flow text-white overflow-hidden">
-          {/* Decorative Ambient Glow Orbs */}
-          <div className="pointer-events-none absolute -top-16 -left-16 w-52 h-52 rounded-full bg-emerald-400/20 blur-3xl animate-float-slow" />
-          <div className="pointer-events-none absolute -bottom-16 -right-16 w-56 h-56 rounded-full bg-amber-400/20 blur-3xl animate-float-slow" />
+    <div className="fixed inset-0 z-40 w-screen h-screen overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
+      {/* LEFT HALF: Black & Purple Brand Quote Panel */}
+      <div className="lg:col-span-5 relative flex flex-col justify-between p-8 sm:p-12 bg-gradient-to-br from-[#07030f] via-[#1c093d] to-[#3b1178] animate-gradient-flow text-white overflow-hidden">
+        <div className="pointer-events-none absolute -top-24 -left-24 w-72 h-72 rounded-full bg-purple-600/25 blur-3xl animate-float-slow" />
+        <div className="pointer-events-none absolute -bottom-24 -right-24 w-80 h-80 rounded-full bg-fuchsia-500/20 blur-3xl animate-float-slow" />
 
-          <div className="space-y-5 relative z-10">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-extrabold bg-amber-400/20 border border-amber-300/40 text-amber-200">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              Sahulat • Smart Home & Care Hub
-            </div>
-
-            {/* Picture Showcase */}
-            <div className="group relative rounded-3xl overflow-hidden border border-white/15 h-48 sm:h-52 shadow-xl">
-              <img
-                src="https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=1000&q=80"
-                alt="Sahulat Home & Care Services"
-                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent" />
-              <div className="absolute bottom-3 left-3.5 right-3.5 flex items-center justify-between text-xs font-bold text-white">
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/25 border border-emerald-300/30">
-                  <MapPin className="w-3.5 h-3.5 text-amber-300" />
-                  Live GPS Tracking
-                </span>
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/25 border border-amber-300/30">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-                  Trusted Pros
-                </span>
-              </div>
-            </div>
-
-            {/* Quote Card */}
-            <div className="rounded-2xl p-5 bg-slate-950/45 border border-white/15 backdrop-blur-md space-y-2 shadow-lg">
-              <Quote className="w-5 h-5 text-amber-300" />
-              <p className="text-sm sm:text-base font-semibold italic text-white leading-relaxed">
-                “A peaceful home begins with trusted hands—connecting families
-                with reliable care, right when it matters most.”
-              </p>
-              <p className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
-                — Sahulat Care Promise
-              </p>
-            </div>
+        <div className="relative z-10 flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-purple-950/60">
+            <Sparkles className="w-5 h-5 text-white" />
           </div>
-
-          {/* 3 Role IDs Reference */}
-          <div className="mt-6 pt-5 border-t border-white/15 relative z-10 space-y-2.5">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-200">
-              Role IDs (Click to Switch Role)
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {["customer", "provider", "admin"].map((rKey) => {
-                const active = role === rKey;
-                return (
-                  <button
-                    type="button"
-                    key={rKey}
-                    onClick={() => {
-                      setRole(rKey);
-                      if (rKey === "provider") setShowProviderProfileForm(true);
-                    }}
-                    className={`p-2.5 rounded-xl border text-left transition-all duration-200 ${
-                      active
-                        ? "bg-gradient-to-r from-amber-400 to-orange-500 border-amber-200 text-slate-950 shadow-lg scale-[1.02]"
-                        : "bg-slate-950/45 border-white/15 text-white hover:bg-slate-900/70"
-                    }`}
-                  >
-                    <span className="block text-[10px] font-extrabold uppercase opacity-85">
-                      {rKey}
-                    </span>
-                    <span className="block text-xs font-black truncate mt-0.5">
-                      {accountIds[rKey]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+          <div>
+            <span className="text-lg font-black tracking-tight block leading-none">
+              Sahulat
+            </span>
+            <span className="text-[11px] font-semibold text-purple-200">
+              Smart Home & Care Hub
+            </span>
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Clean Empty-Input Authentication Form */}
-        <div
-          className={`lg:col-span-7 p-6 sm:p-8 lg:p-10 flex flex-col justify-center transition-colors duration-300 ${
-            isDark
-              ? "bg-[#0e191e] text-slate-100"
-              : "bg-white text-slate-900"
-          }`}
-        >
-          <div className="mb-6">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-amber-500/15 text-amber-500 border border-amber-500/30">
-              {mode === "login" ? "Member Sign In" : "Create New Account"}
-            </span>
-            <h1
-              className={`text-2xl sm:text-3xl font-black mt-2 ${
-                isDark ? "text-white" : "text-slate-950"
+        <div className="relative z-10 my-12 max-w-md space-y-5">
+          <div className="w-12 h-12 rounded-2xl bg-white/10 border border-purple-300/25 flex items-center justify-center">
+            <Quote className="w-6 h-6 text-fuchsia-300" />
+          </div>
+          <blockquote className="text-2xl sm:text-3xl font-extrabold leading-snug tracking-tight text-white">
+            “A calm, well-cared home gives every family the comfort to breathe
+            easy and focus on what truly matters.”
+          </blockquote>
+          <p className="text-xs sm:text-sm font-bold uppercase tracking-widest text-purple-200">
+            Private Accounts • Verified Care
+          </p>
+        </div>
+
+        <div className="relative z-10 text-xs font-medium text-purple-200/80">
+          Har user ka apna private account, bookings aur wallet.
+        </div>
+      </div>
+
+      {/* RIGHT HALF: Clean Authentication Form */}
+      <div
+        className={`lg:col-span-7 flex items-center justify-center p-6 sm:p-10 lg:p-14 transition-colors duration-300 ${
+          isDark
+            ? "bg-[#090512] text-slate-100"
+            : "bg-gradient-to-br from-purple-50/70 via-white to-violet-50/70 text-slate-950"
+        }`}
+      >
+        <div className="w-full max-w-xl space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1
+                className={`text-2xl sm:text-3xl font-black tracking-tight ${
+                  isDark ? "text-white" : "text-slate-950"
+                }`}
+              >
+                {mode === "signup" ? "Create Account" : "Sign In"}
+              </h1>
+              <p
+                className={`text-xs sm:text-sm font-medium mt-1 ${
+                  isDark ? "text-slate-300" : "text-slate-600"
+                }`}
+              >
+                {mode === "signup"
+                  ? "Pehle Sign Up karke apna private account banayein."
+                  : "Sirf registered email/phone se login mumkin hai."}
+              </p>
+            </div>
+
+            {/* Sign Up / Login Toggle */}
+            <div
+              className={`inline-flex p-1 rounded-xl border ${
+                isDark
+                  ? "bg-[#120924] border-purple-500/25"
+                  : "bg-purple-100/80 border-purple-200"
               }`}
             >
-              {mode === "login" ? "Welcome Back" : "Join Sahulat Today"}
-            </h1>
-            <p
-              className={`text-xs sm:text-sm font-medium mt-1 ${
-                isDark ? "text-slate-300" : "text-slate-600"
-              }`}
-            >
-              Apni details enter karein aur{" "}
-              <strong className="text-amber-500">{accountIds[role]}</strong> ke
-              saath continue karein.
-            </p>
+              {["signup", "login"].map((m) => (
+                <button
+                  type="button"
+                  key={m}
+                  onClick={() => setMode(m)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all ${
+                    mode === m
+                      ? "bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white shadow"
+                      : isDark
+                      ? "text-slate-300 hover:text-white"
+                      : "text-slate-800 hover:text-purple-950"
+                  }`}
+                >
+                  {m === "signup" ? "Sign Up" : "Login"}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Mode + Role + Auth Field */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className={sectionLabelClass}>Mode</label>
-                <div className={`${segmentContainerClass} grid-cols-2`}>
-                  {["login", "signup"].map((m) => (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Role Selector */}
+            <div>
+              <label className={labelClass}>Account Role</label>
+              <div
+                className={`grid grid-cols-3 gap-2 p-1.5 rounded-2xl border ${
+                  isDark
+                    ? "bg-[#120924] border-purple-500/25"
+                    : "bg-purple-100/70 border-purple-200"
+                }`}
+              >
+                {[
+                  { key: "customer", label: "Customer", Icon: UserCheck },
+                  { key: "provider", label: "Provider", Icon: Briefcase },
+                  { key: "admin", label: "Admin", Icon: ShieldCheck },
+                ].map(({ key, label, Icon }) => {
+                  const active = role === key;
+                  return (
                     <button
                       type="button"
-                      key={m}
-                      onClick={() => setMode(m)}
-                      className={getSegmentBtnClass(mode === m)}
+                      key={key}
+                      onClick={() => setRole(key)}
+                      className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-extrabold transition-all ${
+                        active
+                          ? "bg-gradient-to-r from-purple-600 via-violet-600 to-fuchsia-600 text-white shadow-md shadow-purple-900/40"
+                          : isDark
+                          ? "text-slate-300 hover:bg-purple-950/60 hover:text-white"
+                          : "text-slate-800 hover:bg-white hover:text-purple-950"
+                      }`}
                     >
-                      {m === "login" ? "Login" : "Sign Up"}
+                      <Icon className="w-3.5 h-3.5" />
+                      <span>{label}</span>
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Name + Auth Method */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className={labelClass}>
+                  <User className="w-3.5 h-3.5 text-purple-400" />
+                  Full Name {mode === "signup" ? "*" : ""}
+                </label>
+                <input
+                  type="text"
+                  required={mode === "signup"}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter full name"
+                  className={inputClass}
+                />
               </div>
 
               <div>
-                <label className={sectionLabelClass}>Role</label>
-                <div className={`${segmentContainerClass} grid-cols-3`}>
-                  <button
-                    type="button"
-                    onClick={() => setRole("customer")}
-                    className={getSegmentBtnClass(role === "customer")}
-                    title="Customer"
-                  >
-                    <UserCheck className="w-3.5 h-3.5" />
-                    <span className="truncate">Cust</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRole("provider");
-                      setShowProviderProfileForm(true);
-                    }}
-                    className={getSegmentBtnClass(role === "provider")}
-                    title="Provider"
-                  >
-                    <Briefcase className="w-3.5 h-3.5" />
-                    <span className="truncate">Prov</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRole("admin")}
-                    className={getSegmentBtnClass(role === "admin")}
-                    title="Admin"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span className="truncate">Adm</span>
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className={sectionLabelClass}>Auth Via</label>
-                <div className={`${segmentContainerClass} grid-cols-2`}>
+                <label className={labelClass}>Authenticate Via</label>
+                <div
+                  className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border ${
+                    isDark
+                      ? "bg-[#120924] border-purple-500/25"
+                      : "bg-purple-100/70 border-purple-200"
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => setAuthMethod("email")}
-                    className={getSegmentBtnClass(authMethod === "email")}
+                    className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-extrabold transition ${
+                      authMethod === "email"
+                        ? "bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white"
+                        : isDark
+                        ? "text-slate-300 hover:text-white"
+                        : "text-slate-800"
+                    }`}
                   >
                     <Mail className="w-3.5 h-3.5" />
                     Email
@@ -379,7 +447,13 @@ export default function Auth({ theme = "dark", onAuthSuccess }) {
                   <button
                     type="button"
                     onClick={() => setAuthMethod("phone")}
-                    className={getSegmentBtnClass(authMethod === "phone")}
+                    className={`flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-extrabold transition ${
+                      authMethod === "phone"
+                        ? "bg-gradient-to-r from-purple-600 to-fuchsia-600 text-white"
+                        : isDark
+                        ? "text-slate-300 hover:text-white"
+                        : "text-slate-800"
+                    }`}
                   >
                     <Phone className="w-3.5 h-3.5" />
                     Phone
@@ -388,242 +462,212 @@ export default function Auth({ theme = "dark", onAuthSuccess }) {
               </div>
             </div>
 
-            {/* Role ID & Name */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className={labelClass}>
-                  {ROLE_META[role]?.label || "Account ID"} *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={accountIds[role] || ""}
-                  onChange={(e) =>
-                    setAccountIds((prev) => ({
-                      ...prev,
-                      [role]: e.target.value,
-                    }))
-                  }
-                  placeholder="CUS-100101"
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                <label className={labelClass}>Full Name</label>
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Enter your full name"
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            {/* Email / Phone + Password */}
+            {/* Email/Phone + Password */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {authMethod === "email" ? (
                 <div>
-                  <label className={labelClass}>Email Address *</label>
+                  <label className={labelClass}>
+                    <Mail className="w-3.5 h-3.5 text-purple-400" />
+                    Email Address *
+                  </label>
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Enter your email"
+                    placeholder="Enter email address"
                     className={inputClass}
                   />
                 </div>
               ) : (
                 <div>
-                  <label className={labelClass}>Phone Number *</label>
+                  <label className={labelClass}>
+                    <Phone className="w-3.5 h-3.5 text-purple-400" />
+                    Phone Number *
+                  </label>
                   <input
                     type="tel"
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="Enter your phone number"
+                    placeholder="Enter phone number"
                     className={inputClass}
                   />
                 </div>
               )}
 
               <div>
-                <label className={labelClass}>Password *</label>
+                <label className={labelClass}>
+                  <Lock className="w-3.5 h-3.5 text-purple-400" />
+                  Password *
+                </label>
                 <input
                   type="password"
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
+                  placeholder="Enter password"
                   className={inputClass}
                 />
               </div>
             </div>
 
-            {/* Provider Profile Section */}
-            {role === "provider" && (
+            {/* Provider Mandatory ID, CNIC & CV Section */}
+            {role === "provider" && mode === "signup" && (
               <div
                 className={`rounded-2xl p-4 sm:p-5 border space-y-4 ${
                   isDark
-                    ? "bg-[#132229] border-emerald-400/25"
-                    : "bg-emerald-50/70 border-emerald-200"
+                    ? "bg-[#140a29] border-purple-500/30"
+                    : "bg-purple-50/80 border-purple-200"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="w-4 h-4 text-amber-400" />
-                    <span className="text-xs sm:text-sm font-extrabold">
-                      Provider Verification (CNIC & CV)
-                    </span>
+                <p className="text-xs font-extrabold uppercase tracking-wider text-purple-400">
+                  Provider ID, CNIC & CV (Account Create Ke Liye Zaroori)
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelClass}>
+                      <KeyRound className="w-3.5 h-3.5 text-purple-400" />
+                      Create Provider ID *
+                    </label>
+                    <input
+                      type="text"
+                      value={accountId}
+                      onChange={(e) => setAccountId(e.target.value)}
+                      placeholder="e.g. PRV-554433"
+                      className={inputClass}
+                    />
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowProviderProfileForm((p) => !p)}
-                    className="text-xs font-extrabold text-amber-500 hover:underline"
-                  >
-                    {showProviderProfileForm ? "Hide" : "Show"}
-                  </button>
+
+                  <div>
+                    <label className={labelClass}>Service Skill</label>
+                    <select
+                      value={specialty}
+                      onChange={(e) => setSpecialty(e.target.value)}
+                      className={inputClass}
+                    >
+                      {PROVIDER_SPECIALTIES.map((sp) => (
+                        <option
+                          key={sp}
+                          value={sp}
+                          className={
+                            isDark
+                              ? "bg-[#110824] text-white"
+                              : "bg-white text-slate-950"
+                          }
+                        >
+                          {sp}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
-                {showProviderProfileForm && (
-                  <div className="space-y-3.5 pt-2 border-t border-emerald-400/20">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className={labelClass}>Specialty</label>
-                        <select
-                          value={specialty}
-                          onChange={(e) => setSpecialty(e.target.value)}
-                          className={inputClass}
-                        >
-                          {PROVIDER_SPECIALTIES.map((sp) => (
-                            <option
-                              key={sp}
-                              value={sp}
-                              className={
-                                isDark
-                                  ? "bg-[#081115] text-white"
-                                  : "bg-white text-slate-950"
-                              }
-                            >
-                              {sp}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className={labelClass}>Experience (Yrs)</label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="40"
-                          value={experienceYears}
-                          onChange={(e) => setExperienceYears(e.target.value)}
-                          placeholder="e.g. 3"
-                          className={inputClass}
-                        />
-                      </div>
-
-                      <div>
-                        <label className={labelClass}>City</label>
-                        <input
-                          type="text"
-                          value={city}
-                          onChange={(e) => setCity(e.target.value)}
-                          placeholder="Enter city"
-                          className={inputClass}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <label className={labelClass}>CNIC Number *</label>
-                        <input
-                          type="text"
-                          value={cnicNumber}
-                          onChange={(e) => setCnicNumber(e.target.value)}
-                          placeholder="42101-0000000-0"
-                          className={inputClass}
-                        />
-                      </div>
-
-                      <label
-                        className={`flex flex-col justify-center p-3 rounded-xl border border-dashed cursor-pointer transition ${
-                          isDark
-                            ? "bg-[#081115] border-emerald-400/40 hover:border-amber-400"
-                            : "bg-white border-emerald-300 hover:border-emerald-600"
-                        }`}
-                      >
-                        <span className="flex items-center gap-1 text-xs font-extrabold text-amber-500">
-                          <FileText className="w-3.5 h-3.5" />
-                          CV File *
-                        </span>
-                        <span className="text-[11px] truncate mt-1 opacity-80 flex items-center gap-1">
-                          <Upload className="w-3 h-3 shrink-0" />
-                          {cvFile ? cvFile.name : "Upload CV"}
-                        </span>
-                        <input
-                          type="file"
-                          accept=".pdf,.doc,.docx"
-                          onChange={(e) =>
-                            setCvFile(e.target.files?.[0] || null)
-                          }
-                          className="hidden"
-                        />
-                      </label>
-
-                      <label
-                        className={`flex flex-col justify-center p-3 rounded-xl border border-dashed cursor-pointer transition ${
-                          isDark
-                            ? "bg-[#081115] border-emerald-400/40 hover:border-amber-400"
-                            : "bg-white border-emerald-300 hover:border-emerald-600"
-                        }`}
-                      >
-                        <span className="flex items-center gap-1 text-xs font-extrabold text-amber-500">
-                          <IdCard className="w-3.5 h-3.5" />
-                          CNIC File *
-                        </span>
-                        <span className="text-[11px] truncate mt-1 opacity-80 flex items-center gap-1">
-                          <Upload className="w-3 h-3 shrink-0" />
-                          {cnicFile ? cnicFile.name : "Upload CNIC"}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*,.pdf"
-                          onChange={(e) =>
-                            setCnicFile(e.target.files?.[0] || null)
-                          }
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-
-                    <div>
-                      <label className={labelClass}>Bio / Notes</label>
-                      <textarea
-                        rows={2}
-                        value={bio}
-                        onChange={(e) => setBio(e.target.value)}
-                        placeholder="Write a short note about your services..."
-                        className={inputClass}
-                      />
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className={labelClass}>Experience (Yrs)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="40"
+                      value={experienceYears}
+                      onChange={(e) => setExperienceYears(e.target.value)}
+                      placeholder="Years"
+                      className={inputClass}
+                    />
                   </div>
-                )}
+
+                  <div>
+                    <label className={labelClass}>City</label>
+                    <input
+                      type="text"
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Enter city"
+                      className={inputClass}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className={labelClass}>CNIC Number *</label>
+                    <input
+                      type="text"
+                      value={cnicNumber}
+                      onChange={(e) => setCnicNumber(e.target.value)}
+                      placeholder="42101-0000000-0"
+                      className={inputClass}
+                    />
+                  </div>
+
+                  <label
+                    className={`flex flex-col justify-center p-3 rounded-xl border border-dashed cursor-pointer transition ${
+                      isDark
+                        ? "bg-[#110824] border-purple-400/40 hover:border-fuchsia-400"
+                        : "bg-white border-purple-300 hover:border-purple-600"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1 text-xs font-extrabold text-purple-400">
+                      <FileText className="w-3.5 h-3.5" />
+                      Upload CV *
+                    </span>
+                    <span className="text-[11px] truncate mt-1 opacity-80 flex items-center gap-1">
+                      <Upload className="w-3 h-3 shrink-0" />
+                      {cvFile ? cvFile.name : "Select CV"}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx"
+                      onChange={(e) => setCvFile(e.target.files?.[0] || null)}
+                      className="hidden"
+                    />
+                  </label>
+
+                  <label
+                    className={`flex flex-col justify-center p-3 rounded-xl border border-dashed cursor-pointer transition ${
+                      isDark
+                        ? "bg-[#110824] border-purple-400/40 hover:border-fuchsia-400"
+                        : "bg-white border-purple-300 hover:border-purple-600"
+                    }`}
+                  >
+                    <span className="flex items-center gap-1 text-xs font-extrabold text-purple-400">
+                      <IdCard className="w-3.5 h-3.5" />
+                      Upload CNIC *
+                    </span>
+                    <span className="text-[11px] truncate mt-1 opacity-80 flex items-center gap-1">
+                      <Upload className="w-3 h-3 shrink-0" />
+                      {cnicFile ? cnicFile.name : "Select CNIC"}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(e) => setCnicFile(e.target.files?.[0] || null)}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                <div>
+                  <label className={labelClass}>Bio</label>
+                  <textarea
+                    rows={2}
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    placeholder="Short description of your skills"
+                    className={inputClass}
+                  />
+                </div>
               </div>
             )}
 
             <button
               type="submit"
-              className="w-full py-3.5 px-6 rounded-2xl text-sm font-black bg-gradient-to-r from-emerald-500 via-teal-500 to-amber-500 animate-gradient-flow text-slate-950 shadow-xl shadow-emerald-950/40 hover:scale-[1.01] active:scale-[0.99] transition-all duration-200 inline-flex items-center justify-center gap-2"
+              className="w-full py-3.5 px-6 rounded-2xl text-sm font-extrabold bg-gradient-to-r from-purple-600 via-violet-600 to-fuchsia-600 animate-gradient-flow text-white shadow-xl shadow-purple-900/40 hover:scale-[1.01] active:scale-[0.99] transition-all duration-200 inline-flex items-center justify-center gap-2"
             >
               <span>
-                {mode === "login"
-                  ? `Sign In (${accountIds[role]})`
-                  : `Create Account (${accountIds[role]})`}
+                {mode === "signup" ? "Create Account" : "Login to Account"}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>
